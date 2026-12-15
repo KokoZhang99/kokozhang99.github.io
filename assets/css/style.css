@@ -1577,7 +1577,6 @@ html.has-intro body {
   content: "";
   position: absolute;
   border-radius: 50%;
-  filter: blur(90px);
   pointer-events: none;
   z-index: 0;
 }
@@ -1679,8 +1678,9 @@ html.has-intro body {
   width: 100%;
   border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.1);
   animation: introFloat 7.5s ease-in-out infinite;
+  will-change: transform;
 }
 
 .intro-card img {

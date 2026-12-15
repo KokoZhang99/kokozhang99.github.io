@@ -361,11 +361,12 @@
     if (!galleryEl) return;
 
     function buildHomeCards(list) {
+      const introActive = document.documentElement.classList.contains("has-intro");
       return list.map((item, idx) => ({
         weight: getImageWeight(item.cover, ""),
         html: `
           <a class="gallery-item ${idx < 6 ? "is-visible" : ""}" href="series.html?id=${item.id}" aria-label="${item.title}">
-            <img src="${item.cover}" alt="${item.title}" loading="${idx < 6 ? "eager" : "lazy"}" decoding="async" />
+            <img src="${item.cover}" alt="${item.title}" loading="${!introActive && idx < 6 ? "eager" : "lazy"}" decoding="async" />
             <div class="card-overlay">
               <div class="card-category">${item.categoryLabel}</div>
               <div class="card-title-row">
@@ -1281,12 +1282,12 @@
     if (!forceReplay && !document.documentElement.classList.contains("has-intro")) return;
 
     const INTRO_CARDS = [
-      { src: "images/comics/ode-to-the-goddess-of-the-mountain/cover.png", alt: "Ode to the Goddess of the Mountain", depth: 1.2 },
-      { src: "images/illustration/dream-of-the-red-chamber/cover.png", alt: "Dream of the Red Chamber", depth: 0.85 },
-      { src: "images/illustration/taoism-and-environment/cover.jpg", alt: "Taoism and Environment", depth: 0.9 },
-      { src: "images/illustration/edinburgh-city/cover.jpg", alt: "Edinburgh City", depth: 1.3 },
-      { src: "images/illustration/festival/cover.jpg", alt: "Festival", depth: 1.1 },
-      { src: "images/illustration/highlands-impression/cover.jpg", alt: "Highlands Impression", depth: 0.95 }
+      { src: "assets/intro/1.jpg", alt: "Ode to the Goddess of the Mountain", depth: 1.2 },
+      { src: "assets/intro/2.jpg", alt: "Dream of the Red Chamber", depth: 0.85 },
+      { src: "assets/intro/3.jpg", alt: "Taoism and Environment", depth: 0.9 },
+      { src: "assets/intro/4.jpg", alt: "Edinburgh City", depth: 1.3 },
+      { src: "assets/intro/5.jpg", alt: "Festival", depth: 1.1 },
+      { src: "assets/intro/6.jpg", alt: "Highlands Impression", depth: 0.95 }
     ];
 
     document.documentElement.classList.add("has-intro");
@@ -1309,7 +1310,7 @@
           (card, i) => `
           <div class="intro-card intro-card-${i + 1}" data-depth="${card.depth}">
             <div class="intro-card-inner">
-              <img src="${card.src}" alt="${escapeHtml(card.alt)}" loading="eager" decoding="async" />
+              <img src="${card.src}" alt="${escapeHtml(card.alt)}" loading="eager" fetchpriority="high" decoding="async" />
             </div>
           </div>`
         ).join("")}
