@@ -409,6 +409,7 @@ window.PORTFOLIO_DATA = {
       title: "Taoism and Environment",
       category: "illustration",
       categoryLabel: "Illustration",
+      layout: "story",
       description:
         "This project combines this ancient oriental philosophy of Taoism with the natural environment and conveys the core ideas of this philosophy: Human follows land, land follows sky, sky follows Taoism, and Taoism follows nature. Illustrations based on four main principles of Taoism guide the relationship between humanity and nature.",
       cover: "images/illustration/taoism-and-environment/cover.jpg",

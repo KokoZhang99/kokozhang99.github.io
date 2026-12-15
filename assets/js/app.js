@@ -14,6 +14,21 @@
   const PREV_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>`;
   const NEXT_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`;
 
+  const prefersReducedMotion = () =>
+    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function navigateWithTransition(href) {
+    if (!href) return;
+    if (prefersReducedMotion()) {
+      window.location.href = href;
+      return;
+    }
+    document.body.classList.add("page-leaving");
+    window.setTimeout(() => {
+      window.location.href = href;
+    }, 170);
+  }
+
   function getSeriesByCategory(catId) {
     if (!catId || catId === "all") return DATA.series;
     return DATA.series.filter((s) => s.category === catId);
@@ -29,6 +44,11 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function rollLabel(text) {
+    const safe = escapeHtml(text);
+    return `<span class="roll-text"><span class="roll-text-inner">${safe}</span><span class="roll-text-clone" aria-hidden="true">${safe}</span></span>`;
   }
 
   function formatPlainTextHtml(text) {
@@ -113,11 +133,11 @@
       .map((cat) => {
         if (cat.id === "all") {
           const isActive = activePage === "home" && activeCategory === "all";
-          return `<a class="nav-link ${isActive ? "is-active" : ""}" data-filter-cat="all" href="index.html">${cat.label}</a>`;
+          return `<a class="nav-link ${isActive ? "is-active" : ""}" data-filter-cat="all" href="index.html">${rollLabel(cat.label)}</a>`;
         }
         if (cat.directSeriesId) {
           const isActive = activeSeriesId === cat.directSeriesId || activeCategory === cat.id;
-          return `<a class="nav-link ${isActive ? "is-active" : ""}" href="series.html?id=${cat.directSeriesId}">${cat.label}</a>`;
+          return `<a class="nav-link ${isActive ? "is-active" : ""}" href="series.html?id=${cat.directSeriesId}">${rollLabel(cat.label)}</a>`;
         }
         const subSeries = getSeriesByCategory(cat.id);
         const isActive =
@@ -137,7 +157,7 @@
         return `
           <div class="nav-dropdown">
             <a class="nav-link ${isActive ? "is-active" : ""}" data-filter-cat="${cat.id}" href="index.html?category=${cat.id}">
-              <span>${cat.label}</span>
+              ${rollLabel(cat.label)}<span class="nav-count">(${subSeries.length})</span>
               ${CHEVRON_SVG}
             </a>
             <div class="dropdown-panel ${wideClass}">
@@ -164,7 +184,7 @@
               ${subSeries
                 .map(
                   (s) =>
-                    `<a class="mobile-sublink" href="series.html?id=${s.id}">${s.title} (${s.images.length})</a>`
+                    `<a class="mobile-sublink" href="series.html?id=${s.id}">${s.title} (${getTotalImageCount(s)})</a>`
                 )
                 .join("")}
             </div>
@@ -177,7 +197,7 @@
         <div class="header-inner">
           <a class="brand" href="index.html">${DATA.siteTitle}</a>
           <div class="header-right">
-            <a class="nav-link header-about-desktop ${activePage === "about" ? "is-active" : ""}" href="about.html">About</a>
+            <a class="nav-link header-about-desktop ${activePage === "about" ? "is-active" : ""}" href="about.html">${rollLabel("About")}</a>
             <button class="nav-toggle" id="mobile-nav-toggle" aria-label="Toggle Menu" aria-expanded="false">
               ${MENU_SVG}
             </button>
@@ -241,16 +261,25 @@
     }
   }
 
-  function renderFooter() {
+  function renderFooter(isHome) {
     const footerHost = document.getElementById("site-footer-host");
     if (!footerHost) return;
     const year = new Date().getFullYear();
     footerHost.innerHTML = `
       <footer class="site-footer">
         <span>© ${year} ${DATA.siteTitle}. All rights reserved.</span>
-        <a class="back-to-top" href="#top">Back to top ↑</a>
+        <div class="footer-actions">
+          ${isHome ? `<button class="footer-replay-btn" id="replay-intro-btn" type="button">${rollLabel("Replay Intro")}</button>` : ""}
+          <a class="back-to-top" href="#top">${rollLabel("Back to top ↑")}</a>
+        </div>
       </footer>
     `;
+    if (isHome) {
+      const replayBtn = document.getElementById("replay-intro-btn");
+      if (replayBtn) {
+        replayBtn.addEventListener("click", () => launchIntroStage(true));
+      }
+    }
   }
 
   /* ========================================================================
@@ -348,6 +377,8 @@
       }));
     }
 
+    let updateParallax = () => {};
+
     function renderGrid(catId) {
       currentCat = catId;
       const list = getSeriesByCategory(catId);
@@ -356,6 +387,7 @@
         metaEl.textContent = `${list.length} Series`;
       }
       renderHorizontalMasonry(galleryEl, buildHomeCards(list));
+      updateParallax();
     }
 
     renderHeader("home", currentCat, null, (catId) => {
@@ -370,8 +402,12 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
 
-    renderFooter();
+    renderFooter(true);
+    updateParallax = initHomeParallax(galleryEl);
     renderGrid(currentCat);
+    if (document.documentElement.classList.contains("has-intro")) {
+      launchIntroStage(false);
+    }
 
     window.addEventListener("resize", () => {
       const nextCols = getColumnCount();
@@ -419,9 +455,13 @@
     }
 
     const galleryEl = document.getElementById("series-gallery");
+    const isStoryMode = series.layout === "story";
+    const lightboxTargets = [];
+    let insertAfterEl = galleryEl;
+
     function renderDetailGrid() {
       if (!galleryEl) return;
-      if (!series.images || !series.images.length) {
+      if (isStoryMode || !series.images || !series.images.length) {
         galleryEl.style.display = "none";
         return;
       }
@@ -444,12 +484,63 @@
       renderHorizontalMasonry(galleryEl, cards);
     }
 
-    renderDetailGrid();
+    if (isStoryMode && series.images && series.images.length) {
+      galleryEl.style.display = "none";
+      const storyEl = document.createElement("div");
+      storyEl.className = "story-flow";
+      storyEl.id = "story-flow";
+      storyEl.innerHTML = series.images
+        .map((src, idx) => {
+          const rawCap = getImageCaption(series, src);
+          const lines = rawCap ? rawCap.split("\n").filter(Boolean) : [];
+          const heading = lines.length ? lines[0].replace(/^\d+\.\s*/, "") : `${series.title} ${idx + 1}`;
+          const body = lines.slice(1).join(" ");
+          const numStr = String(idx + 1).padStart(2, "0");
+          const reversedClass = idx % 2 === 1 ? "is-reversed" : "";
+          const focusClass = idx === 0 ? "is-in-focus" : "";
 
-    const lightboxTargets = [];
-    if (series.images && series.images.length) lightboxTargets.push(galleryEl);
+          return `
+            <article class="story-chapter ${reversedClass} ${focusClass}">
+              <div class="story-media gallery-item is-visible" role="button" tabindex="0" data-index="${idx}" aria-label="View ${escapeHtml(heading)}">
+                <img src="${src}" alt="${escapeHtml(heading)}" loading="${idx < 2 ? "eager" : "lazy"}" decoding="async" />
+                <div class="artwork-overlay">
+                  <span class="zoom-badge" aria-hidden="true">${ZOOM_SVG}</span>
+                </div>
+              </div>
+              <div class="story-copy">
+                <div class="story-index">${numStr}</div>
+                <h2 class="story-heading">${escapeHtml(heading)}</h2>
+                ${body ? `<p class="story-body">${escapeHtml(body)}</p>` : ""}
+              </div>
+            </article>`;
+        })
+        .join("");
 
-    let insertAfterEl = galleryEl;
+      insertAfterEl.insertAdjacentElement("afterend", storyEl);
+      insertAfterEl = storyEl;
+      lightboxTargets.push(storyEl);
+
+      const chapters = Array.from(storyEl.querySelectorAll(".story-chapter"));
+      if ("IntersectionObserver" in window && !prefersReducedMotion()) {
+        const chapterObserver = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting) {
+                entry.target.classList.add("is-in-focus");
+                chapterObserver.unobserve(entry.target);
+              }
+            });
+          },
+          { rootMargin: "0px 0px -8% 0px", threshold: 0.2 }
+        );
+        chapters.forEach((ch) => chapterObserver.observe(ch));
+      } else {
+        chapters.forEach((ch) => ch.classList.add("is-in-focus"));
+      }
+    } else {
+      renderDetailGrid();
+      if (series.images && series.images.length) lightboxTargets.push(galleryEl);
+    }
 
     // Optional compact 4-across bottom strip (e.g. Taoism 001-004)
     if (series.bottomRowImages && series.bottomRowImages.length) {
@@ -465,12 +556,22 @@
             <div class="artwork-overlay">
               <span class="zoom-badge" aria-hidden="true">${ZOOM_SVG}</span>
             </div>
-            ${cap ? `<div class="artwork-caption">${cap}</div>` : ""}
+            ${cap ? `<div class="artwork-caption">${escapeHtml(cap)}</div>` : ""}
           </div>`;
         })
         .join("");
-      insertAfterEl.insertAdjacentElement("afterend", stripEl);
-      insertAfterEl = stripEl;
+
+      if (isStoryMode) {
+        const stripWrap = document.createElement("section");
+        stripWrap.className = "bottom-strip-wrap";
+        stripWrap.innerHTML = `<div class="bottom-strip-label">Studies &amp; Details</div>`;
+        stripWrap.appendChild(stripEl);
+        insertAfterEl.insertAdjacentElement("afterend", stripWrap);
+        insertAfterEl = stripWrap;
+      } else {
+        insertAfterEl.insertAdjacentElement("afterend", stripEl);
+        insertAfterEl = stripEl;
+      }
       lightboxTargets.push(stripEl);
     }
 
@@ -720,6 +821,7 @@
     }
 
     window.addEventListener("resize", () => {
+      if (isStoryMode) return;
       const nextCols = getColumnCount();
       if (nextCols !== lastColCount) {
         lastColCount = nextCols;
@@ -884,7 +986,9 @@
                 (c) => `
               <div class="about-contact-row">
                 <span class="about-contact-label">${c.label}</span>
-                <a class="about-contact-link" href="${c.href}" ${c.href.startsWith("http") ? 'target="_blank" rel="noopener noreferrer"' : ""}>${c.text}</a>
+                <span>
+                  <a class="about-contact-link" href="${c.href}" ${c.href.startsWith("http") ? 'target="_blank" rel="noopener noreferrer"' : ""}>${c.text}</a>${c.label === "Email" ? `<button class="copy-email-btn" type="button" data-copy="${escapeHtml(c.text)}">Copy</button>` : ""}
+                </span>
               </div>`
               )
               .join("")}
@@ -952,12 +1056,398 @@
         </div>
       </div>
     `;
+
+    container.querySelectorAll(".copy-email-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const val = btn.dataset.copy || "";
+        const markCopied = () => {
+          btn.textContent = "Copied ✓";
+          btn.classList.add("is-copied");
+          window.setTimeout(() => {
+            btn.textContent = "Copy";
+            btn.classList.remove("is-copied");
+          }, 1800);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(val).then(markCopied).catch(() => {
+            const ta = document.createElement("textarea");
+            ta.value = val;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand("copy"); } catch (_) {}
+            ta.remove();
+            markCopied();
+          });
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = val;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand("copy"); } catch (_) {}
+          ta.remove();
+          markCopied();
+        }
+      });
+    });
+  }
+
+  /* ========================================================================
+     6. Global Enhancements: Progress Bar, Transitions, Art Cursor, Parallax
+     ======================================================================== */
+  function initReadingProgress() {
+    if (document.getElementById("scroll-progress")) return;
+    const bar = document.createElement("div");
+    bar.className = "scroll-progress";
+    bar.id = "scroll-progress";
+    bar.setAttribute("aria-hidden", "true");
+    document.body.appendChild(bar);
+
+    let rafId = 0;
+    const update = () => {
+      rafId = 0;
+      const doc = document.documentElement;
+      const scrollable = doc.scrollHeight - window.innerHeight;
+      const ratio = scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0;
+      bar.style.transform = `scaleX(${ratio})`;
+    };
+
+    const schedule = () => {
+      if (!rafId) rafId = requestAnimationFrame(update);
+    };
+
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule, { passive: true });
+    update();
+  }
+
+  function initPageTransitions() {
+    window.addEventListener("pageshow", () => {
+      document.body.classList.remove("page-leaving");
+    });
+
+    document.addEventListener("click", (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+        return;
+      }
+      const link = e.target.closest("a[href]");
+      if (!link) return;
+      if (link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+      if (document.body.dataset.page === "home" && link.hasAttribute("data-filter-cat")) return;
+
+      const rawHref = link.getAttribute("href");
+      if (!rawHref || rawHref.startsWith("#") || rawHref.startsWith("mailto:") || rawHref.startsWith("tel:")) {
+        return;
+      }
+
+      let dest;
+      try {
+        dest = new URL(link.href, window.location.href);
+      } catch (_) {
+        return;
+      }
+      if (dest.origin !== window.location.origin) return;
+      if (dest.pathname === window.location.pathname && dest.search === window.location.search && dest.hash) {
+        return;
+      }
+
+      e.preventDefault();
+      navigateWithTransition(dest.href);
+    });
+  }
+
+  function initCustomCursor() {
+    if (
+      !window.matchMedia ||
+      !window.matchMedia("(hover: hover) and (pointer: fine)").matches ||
+      prefersReducedMotion()
+    ) {
+      return;
+    }
+
+    const ring = document.createElement("div");
+    ring.className = "art-cursor";
+    ring.setAttribute("aria-hidden", "true");
+    ring.innerHTML = `<span class="art-cursor-label">View</span>`;
+
+    const dot = document.createElement("div");
+    dot.className = "art-cursor-dot";
+    dot.setAttribute("aria-hidden", "true");
+
+    document.body.appendChild(ring);
+    document.body.appendChild(dot);
+
+    let targetX = -100;
+    let targetY = -100;
+    let ringX = -100;
+    let ringY = -100;
+    let isVisible = false;
+    let rafId = 0;
+
+    const tick = () => {
+      ringX += (targetX - ringX) * 0.18;
+      ringY += (targetY - ringY) * 0.18;
+      ring.style.transform = `translate3d(${ringX}px, ${ringY}px, 0) translate(-50%, -50%)`;
+      if (isVisible && (Math.abs(targetX - ringX) > 0.25 || Math.abs(targetY - ringY) > 0.25)) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        rafId = 0;
+      }
+    };
+
+    document.addEventListener(
+      "mousemove",
+      (e) => {
+        targetX = e.clientX;
+        targetY = e.clientY;
+        if (!isVisible) {
+          isVisible = true;
+          ringX = targetX;
+          ringY = targetY;
+          ring.classList.add("is-visible");
+          dot.classList.add("is-visible");
+        }
+        dot.style.transform = `translate3d(${targetX}px, ${targetY}px, 0) translate(-50%, -50%)`;
+        if (!rafId) rafId = requestAnimationFrame(tick);
+      },
+      { passive: true }
+    );
+
+    document.documentElement.addEventListener("mouseleave", () => {
+      isVisible = false;
+      ring.classList.remove("is-visible", "is-hover", "is-view");
+      dot.classList.remove("is-visible", "is-view");
+    });
+
+    const VIEW_SELECTOR = ".gallery-item, .story-media, .carousel-slide, .editorial-single";
+    const INTERACTIVE_SELECTOR = "a, button";
+
+    document.addEventListener("mouseover", (e) => {
+      if (e.target.closest(VIEW_SELECTOR)) {
+        ring.classList.add("is-view");
+        ring.classList.remove("is-hover");
+        dot.classList.add("is-view");
+      } else if (e.target.closest(INTERACTIVE_SELECTOR)) {
+        ring.classList.add("is-hover");
+        ring.classList.remove("is-view");
+        dot.classList.remove("is-view");
+      } else {
+        ring.classList.remove("is-hover", "is-view");
+        dot.classList.remove("is-view");
+      }
+    });
+  }
+
+  function initHomeParallax(galleryEl) {
+    let rafId = 0;
+
+    const apply = () => {
+      rafId = 0;
+      const cols = Array.from(galleryEl.querySelectorAll(".masonry-col"));
+      if (!cols.length) return;
+
+      if (window.innerWidth <= 960 || cols.length !== 3 || prefersReducedMotion()) {
+        cols.forEach((col) => {
+          col.style.transform = "";
+        });
+        return;
+      }
+
+      const doc = document.documentElement;
+      const scrollable = doc.scrollHeight - window.innerHeight;
+      const progress = scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0;
+      const rawOffset = (0.5 - progress) * 36;
+      const offset = Math.max(-18, Math.min(18, rawOffset));
+
+      cols[0].style.transform = "";
+      cols[1].style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0)`;
+      cols[2].style.transform = "";
+    };
+
+    const schedule = () => {
+      if (!rafId) rafId = requestAnimationFrame(apply);
+    };
+
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule, { passive: true });
+    return apply;
+  }
+
+  function launchIntroStage(forceReplay) {
+    if (document.getElementById("intro-stage")) return;
+    if (!forceReplay && !document.documentElement.classList.contains("has-intro")) return;
+
+    const INTRO_CARDS = [
+      { src: "images/comics/ode-to-the-goddess-of-the-mountain/cover.png", alt: "Ode to the Goddess of the Mountain", depth: 1.2 },
+      { src: "images/illustration/dream-of-the-red-chamber/cover.png", alt: "Dream of the Red Chamber", depth: 0.85 },
+      { src: "images/illustration/taoism-and-environment/cover.jpg", alt: "Taoism and Environment", depth: 0.9 },
+      { src: "images/illustration/edinburgh-city/cover.jpg", alt: "Edinburgh City", depth: 1.3 },
+      { src: "images/illustration/festival/cover.jpg", alt: "Festival", depth: 1.1 },
+      { src: "images/illustration/highlands-impression/cover.jpg", alt: "Highlands Impression", depth: 0.95 }
+    ];
+
+    document.documentElement.classList.add("has-intro");
+    document.body.classList.add("intro-open");
+
+    const stage = document.createElement("div");
+    stage.className = "intro-stage";
+    stage.id = "intro-stage";
+    stage.setAttribute("role", "dialog");
+    stage.setAttribute("aria-modal", "true");
+    stage.setAttribute("aria-label", `${DATA.siteTitle} Portfolio Opening`);
+
+    stage.innerHTML = `
+      <div class="intro-corner intro-corner-tl">Koko Zhang — Portfolio</div>
+      <button class="intro-skip" id="intro-skip-btn" type="button">${rollLabel("Skip")}</button>
+      <div class="intro-corner intro-corner-bl">Shenzhen · Edinburgh</div>
+      <div class="intro-corner intro-corner-br"><span class="intro-corner-pct">00%</span></div>
+      <div class="intro-art-layer" aria-hidden="true">
+        ${INTRO_CARDS.map(
+          (card, i) => `
+          <div class="intro-card intro-card-${i + 1}" data-depth="${card.depth}">
+            <div class="intro-card-inner">
+              <img src="${card.src}" alt="${escapeHtml(card.alt)}" loading="eager" decoding="async" />
+            </div>
+          </div>`
+        ).join("")}
+      </div>
+      <div class="intro-center">
+        <div class="intro-eyebrow">Illustration · Painting · Photography</div>
+        <div class="intro-title-mask">
+          <h1 class="intro-title">${DATA.siteTitle}</h1>
+        </div>
+        <p class="intro-sub">Selected Works &amp; Visual Stories</p>
+        <div class="intro-action-slot">
+          <div class="intro-loader" aria-hidden="true">
+            <span class="intro-loader-num">00</span>
+            <div class="intro-loader-track">
+              <div class="intro-loader-fill"></div>
+            </div>
+          </div>
+          <button class="intro-enter-btn" id="intro-enter-btn" type="button">
+            ${rollLabel("Enter Gallery")}
+            <span class="intro-enter-arrow" aria-hidden="true">↗</span>
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.prepend(stage);
+
+    const numEl = stage.querySelector(".intro-loader-num");
+    const cornerPctEl = stage.querySelector(".intro-corner-pct");
+    const fillEl = stage.querySelector(".intro-loader-fill");
+    const enterBtn = stage.querySelector("#intro-enter-btn");
+    const skipBtn = stage.querySelector("#intro-skip-btn");
+    const cardEls = Array.from(stage.querySelectorAll(".intro-card"));
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        stage.classList.add("is-active");
+      });
+    });
+
+    // 2.0s smooth counter 00 -> 100, then reveal "Enter Gallery ↗"
+    const DURATION = 2000;
+    const startTime = performance.now();
+
+    function stepCounter(now) {
+      if (prefersReducedMotion()) {
+        if (numEl) numEl.textContent = "100";
+        if (cornerPctEl) cornerPctEl.textContent = "100%";
+        if (fillEl) fillEl.style.transform = "scaleX(1)";
+        stage.classList.add("is-ready");
+        return;
+      }
+      const raw = Math.min(1, (now - startTime) / DURATION);
+      const eased = 1 - Math.pow(1 - raw, 3);
+      const pct = Math.round(eased * 100);
+      const padded = String(pct).padStart(2, "0");
+      if (numEl) numEl.textContent = padded;
+      if (cornerPctEl) cornerPctEl.textContent = `${padded}%`;
+      if (fillEl) fillEl.style.transform = `scaleX(${eased.toFixed(4)})`;
+      if (raw < 1) {
+        requestAnimationFrame(stepCounter);
+      } else {
+        stage.classList.add("is-ready");
+      }
+    }
+    requestAnimationFrame(stepCounter);
+
+    // Desktop subtle 3D parallax responding to pointer movement
+    if (
+      window.matchMedia &&
+      window.matchMedia("(hover: hover) and (pointer: fine)").matches &&
+      !prefersReducedMotion()
+    ) {
+      stage.addEventListener(
+        "mousemove",
+        (e) => {
+          const nx = e.clientX / window.innerWidth - 0.5;
+          const ny = e.clientY / window.innerHeight - 0.5;
+          cardEls.forEach((el) => {
+            const depth = Number(el.dataset.depth || 1);
+            const px = (-nx * 26 * depth).toFixed(1);
+            const py = (-ny * 20 * depth).toFixed(1);
+            el.style.setProperty("--px", `${px}px`);
+            el.style.setProperty("--py", `${py}px`);
+          });
+        },
+        { passive: true }
+      );
+    }
+
+    let dismissed = false;
+    function dismissIntro() {
+      if (dismissed) return;
+      dismissed = true;
+      document.removeEventListener("keydown", onKeyDown);
+
+      try {
+        window.sessionStorage.setItem("koko_intro_seen", "1");
+      } catch (_) {}
+
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("intro")) {
+        url.searchParams.delete("intro");
+        window.history.replaceState({}, "", url.toString());
+      }
+
+      document.documentElement.classList.remove("has-intro");
+      document.body.classList.remove("intro-open");
+      window.scrollTo({ top: 0, behavior: "auto" });
+      stage.classList.add("is-exiting");
+
+      window.setTimeout(() => {
+        stage.remove();
+      }, 720);
+    }
+
+    function onKeyDown(e) {
+      if (e.key === "Escape") {
+        dismissIntro();
+      } else if ((e.key === "Enter" || e.key === " ") && stage.classList.contains("is-ready")) {
+        e.preventDefault();
+        dismissIntro();
+      }
+    }
+
+    enterBtn.addEventListener("click", dismissIntro);
+    skipBtn.addEventListener("click", dismissIntro);
+    document.addEventListener("keydown", onKeyDown);
   }
 
   /* ========================================================================
      Bootstrapping
      ======================================================================== */
   document.addEventListener("DOMContentLoaded", () => {
+    initReadingProgress();
+    initPageTransitions();
+    initCustomCursor();
+
     const page = document.body.dataset.page;
     if (page === "home") initHomePage();
     else if (page === "series") initSeriesPage();
